@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+**/.next/
+**/node_modules/
+**/*.tsbuildinfo
+**/.env.local
+**/*.log
+frontend/next-env.d.ts
