@@ -1,6 +1,6 @@
 # LNT Agent · MVP quản lý dữ liệu kho
 
-Next.js cung cấp giao diện tiếng Việt tại `http://127.0.0.1:3080`. ASP.NET Core truy cập SQL Server LocalDB tại máy qua `Microsoft.Data.SqlClient`. Dữ liệu mẫu gồm sáu dòng vật tư thuộc ba phiếu `PN101`, `PN102` và `PN103`.
+Next.js cung cấp giao diện tiếng Việt tại `http://127.0.0.1:3080`. ASP.NET Core truy cập SQL Server LocalDB tại máy qua `Microsoft.Data.SqlClient`. Dữ liệu mẫu gồm sáu dòng vật tư thuộc ba phiếu kho và sáu phiếu trong bảng test `dbo.BV_PhieuThuBHYT`.
 
 ## Chạy trên Windows
 
@@ -10,36 +10,64 @@ Cần .NET 10 SDK, Node.js 20.9 trở lên, SQL Server Express LocalDB và `sqlc
 SqlLocalDB create LntAgentMvp
 SqlLocalDB start LntAgentMvp
 sqlcmd -S '(localdb)\LntAgentMvp' -E -b -f 65001 -i database/setup.sql
+sqlcmd -S '(localdb)\LntAgentMvp' -E -b -f 65001 -i database/knowledge.sql
 ```
 
-Script tạo DB mẫu `LntAgentMvp` và nạp dữ liệu khi tạo bảng lần đầu. Có thể chạy lại để kiểm tra cài đặt mà giữ lịch sử và trạng thái hiện tại.
+`setup.sql` tạo DB mẫu `LntAgentMvp` và nạp dữ liệu khi tạo bảng lần đầu. `knowledge.sql` tạo DB riêng cho kho quy trình. Chạy lại cả hai script khi nâng cấp để cài hoặc cập nhật stored procedure. Các script giữ dữ liệu và lịch sử hiện có.
+
+### Chuỗi kết nối SQL Server
+
+Sửa mục `<connectionStrings>` trong [backend/Web.config](backend/Web.config). Mục `Mvp` dùng cho SQL Server test, lịch sử xóa và khôi phục. Mục `Knowledge` dùng cho kho tài liệu RAG. Để thêm nguồn vào bước **SQL Server · MCP**, thêm mục có tên dạng `SqlTestSources:BenhVienTest` và chạy `database/setup.sql` trên nguồn đó. Nguồn test cần database `LntAgentMvp`.
+
+Với chuỗi kết nối có mật khẩu, đặt các mục cần ghi đè trong `backend/Web.Local.config` với cùng cấu trúc XML. Git bỏ qua tệp này. Các biến môi trường hiện có như `ConnectionStrings__Mvp`, `ConnectionStrings__Knowledge` và `SqlTestSources__BenhVienTest` vẫn có thể ghi đè cấu hình tệp. Khởi động lại backend sau khi chỉnh.
 
 ### Mô hình tiếng Việt cục bộ
+
+Nếu đã cài Qwen và llama.cpp ở đường dẫn mặc định, mở `run-model.cmd` ở thư mục dự án và giữ cửa sổ chạy trong lúc dùng model. Đợi [trạng thái Qwen](http://127.0.0.1:8091/health) báo `ok` rồi lưu cấu hình. Khi chạy backend bằng F5, bạn vẫn cần mở Qwen riêng.
 
 MVP dùng Qwen3 1.7B với llama.cpp. Tải bản Windows CPU x64 của [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) và tệp [Qwen3-1.7B-Q8_0.gguf](https://huggingface.co/Qwen/Qwen3-1.7B-GGUF). Trên máy phát triển hiện tại, hai thành phần đã được đặt trong `%LOCALAPPDATA%\LntAgentMvp\llm`. Mở một terminal và chạy dòng dưới đây. Nếu lưu ở thư mục khác, đổi hai đường dẫn tương ứng.
 
 ```powershell
 $llmDir = Join-Path $env:LOCALAPPDATA 'LntAgentMvp\llm'
-& (Join-Path $llmDir 'llama\llama-server.exe') -m (Join-Path $llmDir 'Qwen3-1.7B-Q8_0.gguf') --alias lnt-qwen --host 127.0.0.1 --port 8091 --ctx-size 2048 --parallel 1 --threads 4 --n-gpu-layers 0 --reasoning off --no-ui --cors-origins http://127.0.0.1:8091 --no-cors-credentials
+& (Join-Path $llmDir 'llama\llama-server.exe') -m (Join-Path $llmDir 'Qwen3-1.7B-Q8_0.gguf') --alias lnt-qwen --host 127.0.0.1 --port 8091 --ctx-size 4096 --parallel 1 --threads 4 --n-gpu-layers 0 --reasoning off --no-ui --cors-origins http://127.0.0.1:8091 --no-cors-credentials
 ```
 
-Backend mặc định gọi `http://127.0.0.1:8091/` với tên mô hình `lnt-qwen`. Có thể đổi cổng và tên mô hình qua biến môi trường `Llm__BaseUrl` và `Llm__Model` trước khi chạy backend.
+Màn hình thiết lập mặc định điền `http://127.0.0.1:8091/` và `lnt-qwen`. Có thể chọn model cục bộ tương thích OpenAI Chat Completions hoặc nhập API key và model ID của OpenAI, Gemini hay Anthropic.
+
+### Đo thời gian xử lý
+
+Chat trực tiếp dùng `POST /api/chat` với `Accept: application/x-ndjson`. Mỗi dòng chứa `delta`, kết thúc bằng `done` và `continuationId` nếu chạm giới hạn. Khi đã bắt đầu truyền, lỗi được gửi bằng dòng `error`. Khi viết tiếp, gửi lại câu hỏi và model ban đầu kèm `continuationId`. Backend giữ câu hỏi và tối đa 1.800 ký tự cuối trong RAM tối đa 20 phút. Đổi cấu hình hoặc khởi động lại backend sẽ làm phiên này hết hiệu lực. Kết quả từ kho quy trình và công cụ SQL vẫn dùng JSON đầy đủ.
+
+Trong Cấu hình → Mô hình, Max Tokens mặc định là 1.024 cho mỗi lượt chat trực tiếp. Log `model.chat` ghi `firstTokenMs` kể từ lúc bắt đầu gọi model trả lời, chưa tính thời gian phân loại. `finishReason` cho biết model dừng bình thường hay đã chạm giới hạn.
+
+Backend ghi mỗi bước vào `%LOCALAPPDATA%\LntAgentMvp\logs\timing-yyyy-MM-dd.jsonl` theo ngày UTC. Mỗi yêu cầu có một `traceId` tương ứng với header `X-Trace-Id`. Dòng `total` đã bao gồm các bước con. Hai lượt kiểm tra model và SQL khi lưu chạy song song, mỗi lượt có mã riêng.
+
+```powershell
+$log = Join-Path $env:LOCALAPPDATA "LntAgentMvp\logs\timing-$([DateTime]::UtcNow.ToString('yyyy-MM-dd')).jsonl"
+Get-Content $log -Tail 20 -Wait | ForEach-Object { $_ | ConvertFrom-Json } | Format-Table traceId,stage,status,elapsedMs,promptMs,generationMs,otherMs
+```
+
+`elapsedMs` là thời gian backend đo được. Nếu model trả số liệu, `promptMs` là thời gian đọc đầu vào, `generationMs` là thời gian sinh câu trả lời. Phần còn lại `otherMs` có thể bao gồm chờ đến lượt, truyền dữ liệu và xử lý HTTP. Khi bị hủy hoặc hết giờ, model có thể chưa gửi số liệu. File chỉ ghi thông tin đo lường, không ghi nội dung chat. Các file cũ được giữ lại cho đến khi bạn xóa.
 
 ### API và giao diện
 
-Mở hai terminal khác. Terminal thứ nhất chạy API.
+Để chạy API trên Windows, mở `run-backend.cmd` bằng File Explorer hoặc chạy lệnh dưới đây trong PowerShell từ thư mục dự án.
 
 ```powershell
-dotnet run --project backend/LntAgent.Api.csproj
+.\run-backend.cmd
 ```
 
-Trên máy phát triển hiện tại, SDK .NET 10 đã được cài tại `%LOCALAPPDATA%\LntAgentMvp\dotnet`. Nếu lệnh `dotnet` mặc định trỏ tới SDK cũ, dùng lệnh dưới đây.
+Script ưu tiên SDK .NET 10 đã cài tại `%LOCALAPPDATA%\LntAgentMvp\dotnet`. Script và Visual Studio cùng khởi động ba dịch vụ trên loopback.
 
-```powershell
-& (Join-Path $env:LOCALAPPDATA 'LntAgentMvp\dotnet\dotnet.exe') run --project backend/LntAgent.Api.csproj
-```
+| Cổng | Dịch vụ |
+| --- | --- |
+| 5080 | API đọc và lưu cấu hình. [Swagger cấu hình](http://127.0.0.1:5080/swagger) |
+| 5083 | Agent Runtime xử lý chat, tra quy trình RAG, gọi model và gọi MCP. [Swagger Agent Runtime](http://127.0.0.1:5083/swagger) |
+| 5084 | SQL MCP Server thực hiện thao tác trên SQL Server qua stored procedure. Chỉ runtime biết khóa truy cập của phiên chạy. |
 
-Terminal thứ hai chạy giao diện.
+Để mở và debug, dùng **Open a project or solution** trong Visual Studio 2026 và chọn `LntAgent.slnx` ở thư mục gốc. Nếu Visual Studio báo thiếu thành phần, mở **Visual Studio Installer → Modify**, chọn **ASP.NET and web development** và kiểm tra **.NET 10 SDK**. Có thể dùng **Import configuration** trong Installer để chọn `.vsconfig` của dự án. [Yêu cầu phiên bản .NET và Visual Studio](https://learn.microsoft.com/en-us/dotnet/core/install/windows#net-versions-and-visual-studio)
+
+Mở terminal khác để chạy giao diện.
 
 ```powershell
 cd frontend
@@ -49,12 +77,54 @@ npm run dev
 
 ## Thử luồng xóa và khôi phục
 
-1. Mở [Quản lý dữ liệu kho](http://127.0.0.1:3080) và nhập `Phiếu PN101 nhập nhầm, xóa giúp tôi nhé` hoặc `PN101`.
-2. Chọn **Xem trước**. Nếu cả ba dòng mẫu còn trong kho, giao diện liệt kê ba dòng.
-3. Kiểm tra danh sách và chọn **Xác nhận xóa 3 dòng**. Lượt xóa xuất hiện trong **Lịch sử thao tác**.
-4. Chọn **Khôi phục dòng** cho một vật tư. Sau đó chọn **Khôi phục cả lượt** để trả lại các dòng còn lại.
+Mở [Swagger Agent Runtime](http://127.0.0.1:5083/swagger), chọn **Try it out** ở `POST /api/chat` để tra cứu một phiếu mẫu. Swagger điền sẵn header `X-Lnt-Action` với giá trị `inventory` cho các lệnh POST.
 
-Backend lấy đúng một mã phiếu xuất hiện trong câu nhập. Với câu tiếng Việt, mô hình cục bộ phân loại xem người dùng có yêu cầu xóa cả phiếu hay không. Mô hình chỉ nhận câu nhập và hướng dẫn phân loại. Bạn vẫn có thể nhập riêng mã phiếu để xem trước khi dịch vụ mô hình tạm dừng.
+```json
+{ "request": "Xem thông tin phiếu kho PN101" }
+```
+
+Trong chat, nhập câu lệnh tiếng Việt như `Lấy toàn bộ dữ liệu của bảng InventoryLine có số lượng ít nhất 20`. Chat tự phân biệt yêu cầu tra cứu và xóa. Cột và điều kiện đã áp dụng được hiển thị cùng kết quả, 50 dòng mỗi trang. Model nhận tên bảng, cột, câu yêu cầu và ngữ cảnh đã cấu hình. Các dòng kết quả được trả trực tiếp từ backend đến giao diện. Yêu cầu xóa luôn hiện bản xem trước và nút xác nhận riêng.
+
+Bộ chọn model trong ô chat liệt kê các model đã cấu hình và các model mà dịch vụ cục bộ cung cấp. Bạn cũng có thể nhập trực tiếp model ID để dùng trong chat. Với model online, nhà cung cấp cần được kết nối API một lần, sau đó các model dùng chung thông tin kết nối của nhà cung cấp đó. Model trong **Cấu hình agent** là lựa chọn mặc định khi mở app.
+
+Mặc định có thể tra cứu `dbo.InventoryLine` và `dbo.BV_PhieuThuBHYT`. Để mở thêm bảng test, DBA thêm tên schema và tên bảng vào `dbo.AgentReadableTable` trên nguồn đó. Sau đó thêm tên đầy đủ vào biến `AgentReadTables` (danh sách phân cách bằng dấu phẩy) và khởi động lại backend. Bảng cần có khóa chính để phân trang. Procedure tra cứu kiểm tra bảng và cột rồi truyền giá trị lọc qua tham số.
+
+Lần đầu vào app, hoàn thành năm bước **Mô hình**, **System prompt**, **Ghi chú nghiệp vụ** (tùy chọn), **SQL Server · MCP** và **Kiểm tra và lưu**. API lưu JSON dạng văn bản tại `LntAgentKnowledge.dbo.AgentConfiguration.SettingsJson`, bao gồm API key đã lưu. Khi nâng cấp, chạy `database/knowledge.sql` rồi khởi động lại ứng dụng trên máy cũ để chuyển cấu hình đã mã hóa sang JSON. Bản cũ cần khóa trong `%LOCALAPPDATA%\LntAgentMvp\setup\keys` cho lần chuyển đổi đầu tiên. Khi chọn model online, câu nhập, prompt và ghi chú được gửi tới nhà cung cấp đã chọn. Câu có kết quả RAG nội bộ yêu cầu model Local.
+
+Bước SQL Server cho phép chọn và kiểm tra nguồn test qua công cụ MCP tích hợp. MCP gọi stored procedure để đọc dữ liệu. Khi người dùng xác nhận, stored procedure kiểm tra phiên bản dòng, ghi lịch sử và xóa trong cùng một giao dịch SQL. Khôi phục cũng dùng stored procedure với giao dịch riêng.
+
+Để thử xóa, trước hết lập chỉ mục một quy trình **test** nêu rõ trường hợp được phép xóa, bảng, điều kiện và yêu cầu xác nhận. Runtime tra RAG trước khi model chọn công cụ. Agent chỉ đưa bản xem trước khi model trích được nguồn hỗ trợ. Công cụ xóa thật chỉ được gọi từ thao tác xác nhận trên giao diện.
+
+1. Mở [Chat dữ liệu](http://127.0.0.1:3080) và nhập `Xóa phiếu trong bảng BV_PhieuThuBHYT nếu GioiTinh = N'Nữ' và Ngay >= '14/12/2026' và Ngay <= '15/12/2026'`.
+2. Chọn **Gửi yêu cầu**. Nếu dữ liệu mẫu đã được nạp, bản xem trước liệt kê ba phiếu `BHYT-102`, `BHYT-104` và `BHYT-105`.
+3. Kiểm tra danh sách và chọn **Xác nhận xóa 3 dòng**. Lượt xóa xuất hiện trong **Lịch sử thao tác**.
+4. Chọn **Khôi phục dòng** cho một phiếu. Sau đó chọn **Khôi phục cả lượt** để trả lại các dòng còn lại.
+
+Với bảng `BV_PhieuThuBHYT`, có thể lọc `GioiTinh` bằng `=` và lọc `Ngay` bằng `=`, `>=`, `<=`, `>`, `<` hoặc “từ ngày … đến ngày …” (dạng `Ngày từ 14/12/2026 đến 15/12/2026`). Nối điều kiện bằng `AND`, `&` hoặc “và”. Bộ lọc theo ngày tính hết ngày đối với `<=` và hỗ trợ `dd/MM/yyyy` hoặc `yyyy-MM-dd`. Backend dùng truy vấn tham số cho các cột này và hiển thị bộ lọc đã áp dụng. Để thử theo mã phiếu kho, nhập `PN101` hoặc mô tả như “Phiếu PN101 nhập nhầm, xóa giúp tôi nhé”.
+
+**Hoạt động agent** hiển thị các mốc đọc yêu cầu, đọc qua MCP, chờ xác nhận và kết quả trong phiên backend hiện tại.
+
+## Tra cứu quy trình bằng RAG
+
+1. Khởi động model chat cục bộ và chạy `run-embedding.cmd` ở một terminal khác. Script dùng [BGE-M3 GGUF](https://huggingface.co/gpustack/bge-m3-GGUF) với tệp `bge-m3-Q4_K_M.gguf` trong `%LOCALAPPDATA%\LntAgentMvp\llm`.
+2. Mở **Kho quy trình**, tải PDF có văn bản, DOCX, TXT hoặc Markdown tối đa 8 MB. Bấm **Xử lý tài liệu** và đợi trạng thái **Sẵn sàng**.
+3. Chọn model chat **Local** và bật **Quy trình** trong ô chat. Hỏi một câu có đáp án trong tài liệu. Bấm vào nguồn để xem đoạn đã dùng và tải tệp gốc.
+4. Dùng **Phiên bản mới** khi quy trình thay đổi. Backend giữ phiên bản đang tra cứu cho đến khi phiên bản mới được lập chỉ mục thành công.
+
+SQL Server lưu tệp gốc, mã băm, phiên bản, vị trí của đoạn, trạng thái và vector trong database `LntAgentKnowledge`. Cùng nội dung và cấu hình embedding thì dùng lại vector đã lưu. Backend cache vector câu hỏi tối đa 10 phút. Mỗi lần trả lời lấy lại các đoạn từ phiên bản tài liệu hiện hành. Để đổi máy SQL Server của kho quy trình, chỉnh kết nối `Knowledge` và chạy `database/knowledge.sql` trên máy đó.
+
+Để dùng **Ollama** làm dịch vụ embedding, tải bằng `ollama pull bge-m3`, rồi đặt ba biến dưới đây trong terminal chạy backend. Model chat có thể tiếp tục dùng llama.cpp hoặc đổi sang Ollama qua cấu hình model cục bộ.
+
+```powershell
+$env:Knowledge__EmbeddingProtocol = 'ollama'
+$env:Knowledge__EmbeddingUrl = 'http://127.0.0.1:11434/'
+$env:Knowledge__EmbeddingModel = 'bge-m3'
+.\run-backend.cmd
+```
+
+Khi đổi dịch vụ hoặc tên model embedding, bấm **Kiểm tra chỉ mục** để lập chỉ mục lại các tài liệu đang dùng. Chỉ mục được chọn theo cấu hình embedding hiện tại. PDF scan cần OCR trước khi tải. Kho quy trình cung cấp đoạn trích cho model chat cục bộ.
+
+Để dùng model chat từ **Ollama**, chạy model trong Ollama rồi lưu địa chỉ `http://127.0.0.1:11434/` và tên model trong **Cấu hình agent → Mô hình → Local**. Với model từ **Hugging Face**, chọn bản GGUF tương thích với llama.cpp và chạy như ví dụ Qwen ở trên. Bộ chọn trong chat đọc danh sách model do dịch vụ cục bộ công bố.
 
 Phiên xem trước có hiệu lực trong năm phút. Khi xác nhận, backend đối chiếu danh sách dòng và phiên bản dữ liệu trước khi xóa thật. Lịch sử lưu giá trị các dòng tại thời điểm xóa, thời điểm, người vận hành và kết quả khôi phục. Nếu khóa dòng đã tồn tại trong kho, backend báo xung đột và hoàn tác cả thao tác khôi phục.
 
