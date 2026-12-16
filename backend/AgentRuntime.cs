@@ -74,7 +74,7 @@ static class AgentRuntime
             return TypedResults.NoContent();
         }).WithTags("Kho quy trình").WithSummary("Gỡ tài liệu, các phiên bản và chỉ mục");
 
-        api.MapGet("/chat/models", async (AgentSetup setup, AgentModel model, CancellationToken ct) =>
+        api.MapGet("/chat/models", async (AgentSetup setup, LocalModel model, CancellationToken ct) =>
         {
             var settings = setup.RequireReady();
             var catalog = settings.Models.Select(profile => new { profile.Id, profile.Provider, profile.Model })

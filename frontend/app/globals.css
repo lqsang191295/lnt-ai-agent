@@ -146,6 +146,12 @@ h1 { font-size: clamp(26px, 3.3vw, 36px); line-height: 1.2; letter-spacing: -.03
   padding: 5px;
   margin: -5px;
 }
+.setup-fields.team-fields { gap: 9px; }
+.setup-fields.team-fields textarea { height: clamp(72px, 16dvh, 220px); }
+@media (max-height: 700px) {
+  .setup-fields.team-fields { gap: 6px; }
+  .setup-fields.team-fields textarea { height: 65px; }
+}
 .setup-fields > * { min-width: 0; }
 .model-fields { grid-template-columns: minmax(0, 2fr) minmax(108px, 1fr); }
 .model-fields > :not(.model-name, .model-limit) { grid-column: 1 / -1; }
@@ -201,7 +207,7 @@ h1 { font-size: clamp(26px, 3.3vw, 36px); line-height: 1.2; letter-spacing: -.03
   .brand-icon { width: 36px; height: 36px; }
   .sidebar nav { order: 3; width: 100%; display: flex; flex-wrap: wrap; }
   .sidebar nav button { min-height: 35px; padding-inline: 7px; font-size: 12px; }
-  .sidebar .step-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+  .sidebar .step-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
   .sidebar .step-nav button { flex-direction: column; justify-content: flex-start; gap: 5px; padding: 5px 2px; text-align: center; line-height: 1.2; }
   .step-nav button small { display: none; }
   .environment { border: 0; margin: 0; padding: 0; font-size: 12px; }
