@@ -297,13 +297,16 @@ IF OBJECT_ID(N'dbo.AgentKnowledgeReadPassages', N'P') IS NULL
     EXEC(N'CREATE PROCEDURE dbo.AgentKnowledgeReadPassages AS RETURN 0;');
 GO
 ALTER PROCEDURE dbo.AgentKnowledgeReadPassages
-    @key nvarchar(255)
+    @key nvarchar(255), @documentIds nvarchar(max) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SELECT v.Id,v.FileName,c.Location,c.Body,c.Embedding
     FROM dbo.KnowledgeDocument d JOIN dbo.KnowledgeVersion v ON v.Id=d.ActiveVersionId
-    JOIN dbo.KnowledgeChunk c ON c.VersionId=v.Id WHERE v.IndexKey=@key;
+    JOIN dbo.KnowledgeChunk c ON c.VersionId=v.Id WHERE v.IndexKey=@key
+        AND (@documentIds IS NULL OR d.Id IN (
+            SELECT TRY_CONVERT(uniqueidentifier, [value]) FROM OPENJSON(@documentIds)
+        ));
 END;
 GO
 

@@ -1,8 +1,5 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 sealed record KnowledgeCitation(string FileName, string Location, string Excerpt, string Url);
 sealed record KnowledgeReply(string Kind, string Answer, KnowledgeCitation[] Sources);
@@ -27,7 +24,7 @@ sealed class KnowledgeChat(KnowledgeRetriever retriever, AgentModel model, Agent
     {
         if (settings.Provider != "local")
             throw new WorkflowException(422, "Kho quy trình dùng model cục bộ. Hãy chọn một model Local trong chat.");
-        var ranked = passages ?? await retriever.SearchAsync(question, ct);
+        var ranked = passages ?? await retriever.SearchAsync(question, settings.Worker, ct);
         if (ranked.Length == 0)
             return new("knowledge", "Tôi chưa tìm thấy đoạn tài liệu đủ liên quan để trả lời.", []);
 
@@ -56,43 +53,5 @@ sealed class KnowledgeChat(KnowledgeRetriever retriever, AgentModel model, Agent
         return citations.Length == 0 || string.IsNullOrWhiteSpace(text)
             ? new("knowledge", "Tài liệu hiện có chưa đủ căn cứ để trả lời câu hỏi này.", [])
             : new("knowledge", text, citations);
-    }
-}
-
-sealed class KnowledgeRetriever(KnowledgeStore store, KnowledgeEmbeddings embeddings, AgentActivity activity)
-{
-    private static readonly HashSet<string> StopWords = ["cua", "cac", "theo", "nao", "nhung", "hay", "cho", "toi", "trong", "mot", "duoc", "voi", "nhu", "minh", "giup"];
-
-    public async Task<IndexedPassage[]> SearchAsync(string question, CancellationToken ct)
-    {
-        activity.Add("Đang tra quy trình và quy tắc nghiệp vụ trước khi xử lý.");
-        if (!await AgentTiming.Measure("rag.index", () => store.HasIndexAsync(embeddings.IndexKey, ct))) return [];
-        var vector = await AgentTiming.Measure("rag.embedding", () => embeddings.QueryVectorAsync(question, ct));
-        using var ranking = new AgentTiming("rag.read_and_rank");
-        var words = Terms(question).ToHashSet(StringComparer.Ordinal);
-        var candidates = new PriorityQueue<IndexedPassage, double>();
-        await foreach (var passage in store.ReadPassagesAsync(embeddings.IndexKey, ct))
-        {
-            var cosine = KnowledgeEmbeddings.Similarity(vector, passage.Vector);
-            if (!double.IsFinite(cosine)) continue;
-            var common = Terms(passage.Text).Distinct().Count(words.Contains);
-            var score = cosine + 0.18 * common / Math.Max(1, words.Count);
-            if (score < 0.32) continue;
-            candidates.Enqueue(passage, score);
-            if (candidates.Count > 4) candidates.Dequeue();
-        }
-        var ranked = candidates.UnorderedItems.OrderByDescending(item => item.Priority).Select(item => item.Element).ToArray();
-        ranking.Status = "ok";
-        return ranked;
-    }
-
-    public static KnowledgeCitation Citation(IndexedPassage passage) =>
-        new(passage.FileName, passage.Location, passage.Text, $"/api/knowledge/files/{passage.VersionId}");
-
-    private static IEnumerable<string> Terms(string text)
-    {
-        var normalized = string.Concat(text.ToLowerInvariant().Normalize(NormalizationForm.FormD)
-            .Where(ch => CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)).Replace('đ', 'd');
-        return Regex.Matches(normalized, @"[\p{L}\p{Nd}]{3,}").Select(match => match.Value).Where(word => !StopWords.Contains(word));
     }
 }

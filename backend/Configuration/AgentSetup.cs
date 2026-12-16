@@ -7,15 +7,19 @@ using Microsoft.Data.SqlClient;
 sealed record KnowledgeNote(string Name, string Text);
 sealed record SetupInput(string? Provider, string? Model, string? LocalUrl, string? ApiKey,
     bool CloudConsent, string? Prompt, KnowledgeNote[]? Documents, bool ReviewConfirmed, Guid? Revision,
-    string? SqlSource, int? MaxTokens = null);
+    string? SqlSource, int? MaxTokens = null, AgentTeam? Team = null);
 sealed record ModelProfile(string Provider, string Model, string LocalUrl, string? ApiKey)
 {
     public string Id => $"{Provider}|{Model}";
 }
 sealed record AgentSettings(string Provider, string Model, string LocalUrl, string? ApiKey,
     bool CloudConsent, string Prompt, KnowledgeNote[] Documents, Guid? Revision, string? SqlSource = null,
-    ModelProfile[]? SavedModels = null, int MaxTokens = 1024)
+    ModelProfile[]? SavedModels = null, int MaxTokens = 1024, AgentTeam? Team = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AgentProfile? AssignedAgent { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AgentProfile Worker => AssignedAgent ?? throw new WorkflowException(403, "Chưa chọn Agent xử lý.");
     [System.Text.Json.Serialization.JsonIgnore]
     public ModelProfile ActiveModel => new(Provider, Model, LocalUrl, ApiKey);
     [System.Text.Json.Serialization.JsonIgnore]
@@ -80,6 +84,11 @@ sealed class AgentSetup
                 config["Llm:BaseUrl"] ?? "http://127.0.0.1:8091/", null, false,
                 "Dùng thuật ngữ nghiệp vụ tiếng Việt. Chỉ đề xuất xóa khi mục tiêu và điều kiện đã rõ.",
                 [], null);
+        if (current.Team is null)
+        {
+            current = current with { Team = AgentTeam.Default() };
+            if (current.Revision.HasValue) Save(current, current.Revision);
+        }
     }
 
     public AgentSettings Current => Volatile.Read(ref current);
@@ -123,7 +132,7 @@ sealed class AgentSetup
         if (final && string.IsNullOrWhiteSpace(prompt))
             throw new WorkflowException(400, "System prompt không được để trống.");
         if (final && !previous.Revision.HasValue && !input.ReviewConfirmed)
-            throw new WorkflowException(400, "Hãy xác nhận quy trình ở bước 5 khi thiết lập lần đầu.");
+            throw new WorkflowException(400, "Hãy xác nhận quy trình ở bước cuối khi thiết lập lần đầu.");
         if (final && documents.Length > 5)
             throw new WorkflowException(400, "Chỉ được thêm tối đa 5 ghi chú nghiệp vụ.");
         if (final && documents.Any(d => d is null || string.IsNullOrWhiteSpace(d.Name) ||
@@ -132,8 +141,11 @@ sealed class AgentSetup
         if (final && documents.Sum(d => d.Text.Length) > 3000)
             throw new WorkflowException(400, "Tổng nội dung ghi chú nghiệp vụ vượt quá 3.000 ký tự.");
 
-        return new AgentSettings(provider, model, url, key, input.CloudConsent, prompt, documents,
-            previous.Revision, input.SqlSource ?? "default", previous.Revision.HasValue ? previous.Models : [], maxTokens);
+        var team = input.Team ?? previous.Team ?? AgentTeam.Default();
+        var settings = new AgentSettings(provider, model, url, key, input.CloudConsent, prompt, documents,
+            previous.Revision, input.SqlSource ?? "default", previous.Revision.HasValue ? previous.Models : [], maxTokens, team);
+        if (final) team.Validate(settings);
+        return settings;
     }
 
     public void Save(AgentSettings settings, Guid? expectedRevision)

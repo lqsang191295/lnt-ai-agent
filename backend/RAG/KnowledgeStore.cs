@@ -129,12 +129,14 @@ sealed class KnowledgeStore(AgentSqlConnections connections)
         return await command.ExecuteScalarAsync(ct) is 1;
     }
 
-    public async IAsyncEnumerable<IndexedPassage> ReadPassagesAsync(string key,
+    public async IAsyncEnumerable<IndexedPassage> ReadPassagesAsync(string key, Guid[]? documentIds,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(ct);
         await using var command = AgentSql.Procedure(connection, "dbo.AgentKnowledgeReadPassages");
+        if (documentIds is not null)
+            command.Parameters.Add("@documentIds", SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(documentIds);
         command.Parameters.Add("@key", SqlDbType.NVarChar, 255).Value = key;
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))

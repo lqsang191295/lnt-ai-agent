@@ -2,6 +2,37 @@
 
 Next.js cung cấp giao diện tiếng Việt tại `http://127.0.0.1:3080`. ASP.NET Core truy cập SQL Server LocalDB tại máy qua `Microsoft.Data.SqlClient`. Dữ liệu mẫu gồm sáu dòng vật tư thuộc ba phiếu kho và sáu phiếu trong bảng test `dbo.BV_PhieuThuBHYT`.
 
+## Cấu trúc frontend
+
+[app/page.tsx](frontend/app/page.tsx) kiểm tra trạng thái thiết lập và chuyển giữa màn hình cấu hình với vùng chat. Các component gọi hook để quản lý trạng thái. Hook sử dụng các hàm trong `api/` để giao tiếp với backend.
+
+| Thư mục | Nội dung |
+| --- | --- |
+| [app](frontend/app) | Trang chính, layout và CSS toàn cục của Next.js. |
+| [components](frontend/components) | Giao diện theo chức năng trong `chat`, `setup`, `knowledge`, `activity`, `history`. Các bảng và khung dùng chung nằm ở `shared`, các thành phần shadcn nằm ở `ui`. |
+| [hooks](frontend/hooks) | Trạng thái, sự kiện và vòng đời của từng chức năng. |
+| [api](frontend/api) | [client.ts](frontend/api/client.ts) gửi HTTP và xử lý lỗi. Các file còn lại định nghĩa endpoint, tham số, kiểu phản hồi và xử lý luồng dữ liệu. |
+| [types](frontend/types) | Các kiểu TypeScript dùng chung cho cấu hình, chat, tài liệu và dữ liệu SQL. |
+| [lib](frontend/lib) | Danh sách nhà cung cấp model, định dạng dữ liệu và tiện ích giao diện. |
+
+Ví dụ, để sửa cách hiển thị câu trả lời, xem [chat-turn.tsx](frontend/components/chat/chat-turn.tsx). Để sửa cách ghép các đoạn văn bản đang nhận, xem [use-chat.ts](frontend/hooks/use-chat.ts) và [api/chat.ts](frontend/api/chat.ts).
+
+## Cấu trúc backend
+
+[Program.cs](backend/Program.cs) khởi tạo API cấu hình, MCP server và agent runtime. Khi thêm chức năng, chọn thư mục theo phần cần thay đổi.
+
+| Thư mục | Nội dung |
+| --- | --- |
+| [Api](backend/Api) | Các nhóm endpoint, middleware và Swagger. Xem [AgentRuntime.cs](backend/Api/AgentRuntime.cs) để tìm nhóm API và [AgentConfiguration.cs](backend/Api/AgentConfiguration.cs) để xem API đọc và lưu cấu hình. |
+| [Agent](backend/Agent) | Phân tích yêu cầu, đối chiếu quy trình, tạo bản xem trước và theo dõi hoạt động. |
+| [Routing](backend/Routing) | `RouterAgent.cs` gọi LLM chọn Agent đang bật theo tên và mô tả nhiệm vụ. |
+| [Models](backend/Models) | Các nhà cung cấp AI, xử lý streaming và đăng ký dịch vụ model. |
+| [RAG](backend/RAG) | Trích xuất tài liệu, tạo embedding, lập chỉ mục, tìm đoạn liên quan và trả lời kèm nguồn. |
+| [MCP](backend/MCP) | Máy chủ MCP, client và các công cụ SQL. |
+| [Data](backend/Data) | Nguồn dữ liệu, lời gọi stored procedure, kiểu dữ liệu tra cứu và lịch sử. |
+| [Configuration](backend/Configuration) | Kiểm tra và lưu cấu hình agent, đọc chuỗi kết nối từ Web.config. |
+| [Infrastructure](backend/Infrastructure) | Đo thời gian và xử lý lỗi dùng chung. |
+
 ## Chạy trên Windows
 
 Cần .NET 10 SDK, Node.js 20.9 trở lên, SQL Server Express LocalDB và `sqlcmd`. Chạy các lệnh từ thư mục dự án.
@@ -89,7 +120,7 @@ Bộ chọn model trong ô chat liệt kê các model đã cấu hình và các 
 
 Mặc định có thể tra cứu `dbo.InventoryLine` và `dbo.BV_PhieuThuBHYT`. Để mở thêm bảng test, DBA thêm tên schema và tên bảng vào `dbo.AgentReadableTable` trên nguồn đó. Sau đó thêm tên đầy đủ vào biến `AgentReadTables` (danh sách phân cách bằng dấu phẩy) và khởi động lại backend. Bảng cần có khóa chính để phân trang. Procedure tra cứu kiểm tra bảng và cột rồi truyền giá trị lọc qua tham số.
 
-Lần đầu vào app, hoàn thành năm bước **Mô hình**, **System prompt**, **Ghi chú nghiệp vụ** (tùy chọn), **SQL Server · MCP** và **Kiểm tra và lưu**. API lưu JSON dạng văn bản tại `LntAgentKnowledge.dbo.AgentConfiguration.SettingsJson`, bao gồm API key đã lưu. Khi nâng cấp, chạy `database/knowledge.sql` rồi khởi động lại ứng dụng trên máy cũ để chuyển cấu hình đã mã hóa sang JSON. Bản cũ cần khóa trong `%LOCALAPPDATA%\LntAgentMvp\setup\keys` cho lần chuyển đổi đầu tiên. Khi chọn model online, câu nhập, prompt và ghi chú được gửi tới nhà cung cấp đã chọn. Câu có kết quả RAG nội bộ yêu cầu model Local.
+Lần đầu vào app, hoàn thành sáu bước **Mô hình**, **System prompt**, **Ghi chú nghiệp vụ** (tùy chọn), **SQL Server · MCP**, **Đội Agent** và **Kiểm tra và lưu**. API lưu JSON dạng văn bản tại `LntAgentKnowledge.dbo.AgentConfiguration.SettingsJson`, bao gồm API key đã lưu. Khi nâng cấp, chạy `database/knowledge.sql` rồi khởi động lại ứng dụng trên máy cũ để chuyển cấu hình đã mã hóa sang JSON. Bản cũ cần khóa trong `%LOCALAPPDATA%\LntAgentMvp\setup\keys` cho lần chuyển đổi đầu tiên. Khi chọn model online, câu nhập, prompt và ghi chú được gửi tới nhà cung cấp đã chọn. Câu có kết quả RAG nội bộ yêu cầu model Local.
 
 Bước SQL Server cho phép chọn và kiểm tra nguồn test qua công cụ MCP tích hợp. MCP gọi stored procedure để đọc dữ liệu. Khi người dùng xác nhận, stored procedure kiểm tra phiên bản dòng, ghi lịch sử và xóa trong cùng một giao dịch SQL. Khôi phục cũng dùng stored procedure với giao dịch riêng.
 
@@ -104,11 +135,22 @@ Với bảng `BV_PhieuThuBHYT`, có thể lọc `GioiTinh` bằng `=` và lọc 
 
 **Hoạt động agent** hiển thị các mốc đọc yêu cầu, đọc qua MCP, chờ xác nhận và kết quả trong phiên backend hiện tại.
 
+## Phân loại câu hỏi
+
+Trong **Cấu hình → Đội Agent**, chọn Router để sửa prompt phân loại hoặc chỉ định model. Chọn một Agent để sửa tên, nhiệm vụ, prompt bổ sung, model và quyền. Ví dụ, thêm Agent Nhân sự với mô tả “Phụ trách nghỉ phép, hợp đồng lao động và tuyển dụng”, chọn **Phân quyền → Chỉ tài liệu được chọn**, đánh dấu các quy trình nhân sự rồi lưu. Mô tả cụ thể giúp Router phân biệt các nhiệm vụ gần nhau.
+
+- `POST /api/chat` nhận `request`, `modelId` và `continuationId` tùy chọn. Router dùng prompt riêng, câu hỏi, tên và mô tả các Agent đang bật. Mỗi câu mới cần thêm một lượt LLM. Khi Router chọn `clarify`, ứng dụng hỏi lại. Viết tiếp dùng Agent và model của phiên cũ.
+- Mặc định có Chat, Quy trình và Dữ liệu. Cấu hình `Team` nằm trong JSON chung ở SQL Server. Backend tự bổ sung đội mặc định khi đọc cấu hình cũ. Chạy `database/knowledge.sql` để cập nhật thủ tục `AgentKnowledgeReadPassages` trên máy khác trước khi nâng cấp.
+- Agent nhận System prompt chung và prompt riêng. Không cấp RAG hoặc MCP thì Agent trò chuyện trực tiếp. RAG giới hạn theo mã tài liệu trước khi xếp hạng. Ghi chú nghiệp vụ là ngữ cảnh chung, không chịu bộ lọc tài liệu. Dùng Local cho tài liệu nội bộ.
+- Cấp MCP yêu cầu chọn nguồn RAG. Agent đọc cấu trúc bảng và chỉ được gọi các công cụ đã cấp để đọc, đếm hoặc xem trước xóa. Khi thiếu căn cứ từ quy trình, Agent vẫn có thể đọc hoặc đếm, nhưng không được tạo bản xem trước xóa. LLM không được tự xác nhận xóa hoặc khôi phục.
+- Mặc định Router và Agent theo model trong chat. Khi ghim model online, cần đồng ý gửi yêu cầu ra ngoài kể cả khi đang chat bằng Local. Router online sẽ nhận cả tên và mô tả nhiệm vụ. Không nhập dữ liệu bệnh nhân vào dịch vụ ngoài.
+- Xem Agent và model trên câu trả lời, các bước trong **Hoạt động agent** và thời gian phân loại tại `model.route` trong log.
+
 ## Tra cứu quy trình bằng RAG
 
 1. Khởi động model chat cục bộ và chạy `run-embedding.cmd` ở một terminal khác. Script dùng [BGE-M3 GGUF](https://huggingface.co/gpustack/bge-m3-GGUF) với tệp `bge-m3-Q4_K_M.gguf` trong `%LOCALAPPDATA%\LntAgentMvp\llm`.
 2. Mở **Kho quy trình**, tải PDF có văn bản, DOCX, TXT hoặc Markdown tối đa 8 MB. Bấm **Xử lý tài liệu** và đợi trạng thái **Sẵn sàng**.
-3. Chọn model chat **Local** và bật **Quy trình** trong ô chat. Hỏi một câu có đáp án trong tài liệu. Bấm vào nguồn để xem đoạn đã dùng và tải tệp gốc.
+3. Chọn model chat **Local** và hỏi trực tiếp về quy trình trong tài liệu. Bấm vào nguồn để xem đoạn đã dùng và tải tệp gốc.
 4. Dùng **Phiên bản mới** khi quy trình thay đổi. Backend giữ phiên bản đang tra cứu cho đến khi phiên bản mới được lập chỉ mục thành công.
 
 SQL Server lưu tệp gốc, mã băm, phiên bản, vị trí của đoạn, trạng thái và vector trong database `LntAgentKnowledge`. Cùng nội dung và cấu hình embedding thì dùng lại vector đã lưu. Backend cache vector câu hỏi tối đa 10 phút. Mỗi lần trả lời lấy lại các đoạn từ phiên bản tài liệu hiện hành. Để đổi máy SQL Server của kho quy trình, chỉnh kết nối `Knowledge` và chạy `database/knowledge.sql` trên máy đó.

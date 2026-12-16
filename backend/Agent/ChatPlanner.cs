@@ -9,46 +9,12 @@ sealed class ChatPlanner(AgentModel model)
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly object ConversationSchema = new
+    private static object Schema(string[] tools) => new
     {
         type = "object",
         properties = new
         {
-            route = new { type = "string", @enum = new[] { "chat", "policy", "data" } },
-        },
-        required = new[] { "route" },
-        additionalProperties = false,
-    };
-
-    public async Task<string> RouteAsync(string input, AgentSettings settings, CancellationToken ct)
-    {
-        const string routingTask = """
-            Phân loại câu cuối vào một trong ba nhóm. Mặc định là chat.
-            chat = trò chuyện, hỏi về bạn, kiến thức, lập trình, viết code, giải thích công nghệ.
-            policy = người dùng yêu cầu tra cứu quy trình, tài liệu hoặc quy định nội bộ bệnh viện.
-            data = người dùng yêu cầu thao tác trực tiếp trên dữ liệu SQL thực tế của bệnh viện.
-            Ví dụ:
-            "Xin chào, bạn là ai?" => {"route":"chat"}
-            "Hướng dẫn quy trình bàn giao ca của bệnh viện" => {"route":"policy"}
-            "Đếm số phiếu trong bảng BHYT" => {"route":"data"}
-            "Giải thích một ngôn ngữ lập trình" => {"route":"chat"}
-            Hãy phân loại tin nhắn sau:
-            """;
-        var result = await model.GenerateAsync(settings, routingTask, input, ConversationSchema, 32, ct, "model.route");
-        if (!result.TryGetProperty("route", out var route) || route.ValueKind != JsonValueKind.String ||
-            route.GetString() is not ("chat" or "policy" or "data"))
-            throw new WorkflowException(422, "Model chưa xác định được yêu cầu. Hãy thử diễn đạt lại.");
-        var destination = route.GetString()!;
-        return destination;
-    }
-
-    private static readonly object Schema = new
-    {
-        type = "object",
-        properties = new
-        {
-            tool = new { type = "string", @enum = new[]
-                { "read_test_table", "count_rows", "preview_inventory_receipt", "answer_policy", "respond" } },
+            tool = new { type = "string", @enum = tools.Concat(["answer_policy", "respond"]).Distinct().ToArray() },
             table = new { type = "string" },
             filters = new { type = "array", items = new
             {
@@ -97,17 +63,17 @@ sealed class ChatPlanner(AgentModel model)
             Giữ mọi điều kiện người dùng nêu. Chỉ hỗ trợ các điều kiện nối bằng AND. Với OR, tổng tiền, join hoặc điều kiện không hiểu, dùng respond và hỏi lại.
             Chuẩn hóa ngày yyyy-MM-dd. Khoảng ngày bao gồm cả ngày cuối. Bỏ nháy SQL bao giá trị. Không viết SQL.
             Khi người dùng chỉ nhập mã phiếu kho và mã có trong yêu cầu, ưu tiên read_test_table với cột Code.
-            Ví dụ "Đếm cho tôi số lượng dữ liệu trong bảng BV_PhieuThuBHYT" có bảng nhưng không có điều kiện:
-            {"tool":"count_rows","table":"dbo.BV_PhieuThuBHYT","filters":[],"sources":[],"message":""}
+            Chỉ dùng công cụ trong allowedTools. Nếu thiếu quyền, chọn respond và giải thích cho người dùng.
             """;
         var context = JsonSerializer.Serialize(new
         {
+            allowedTools = settings.Worker.Tools,
             notes = settings.Documents,
             tables = tables.Select(table => new { table.Name, columns = table.Columns.Select(c => new { c.Name, c.Type }) }),
             policies = passages.Select((passage, index) => new { id = index + 1, title = passage.FileName, passage.Location, passage.Text }),
             request,
         }, Json);
-        var result = await model.GenerateAsync(settings, instructions, context, Schema, 420, ct, "model.plan");
+        var result = await model.GenerateAsync(settings, instructions, context, Schema(settings.Worker.Tools), 420, ct, "model.plan");
         AgentDecision? decision;
         try { decision = result.Deserialize<AgentDecision>(Json); }
         catch (JsonException) { decision = null; }
@@ -119,6 +85,7 @@ sealed class ChatPlanner(AgentModel model)
         var sources = decision.Sources.Where(id => id >= 1 && id <= passages.Length).Distinct().ToArray();
         decision = decision with { Sources = sources };
         if (decision.Tool is "respond" or "answer_policy") return decision;
+        settings.Worker.RequireTool(decision.Tool);
 
         var matching = tables.Where(table => table.Name.Equals(decision.Table, StringComparison.OrdinalIgnoreCase) ||
             table.Name.Split('.')[1].Equals(decision.Table, StringComparison.OrdinalIgnoreCase)).ToArray();

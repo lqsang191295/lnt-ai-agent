@@ -7,7 +7,7 @@ static class AgentConfiguration
         {
             ready = settings.Revision.HasValue && sources.Contains(settings.SqlSource),
             settings.Provider, settings.Model, settings.LocalUrl, settings.CloudConsent, settings.Prompt,
-            settings.Documents, settings.Revision, settings.MaxTokens, hasApiKey = settings.ApiKey is not null,
+            settings.Documents, settings.Revision, settings.MaxTokens, settings.Team, hasApiKey = settings.ApiKey is not null,
             models = settings.Models.Select(model => new { model.Id, model.Provider, model.Model }),
             sqlSource = settings.SqlSource ?? "default", sqlSources = sources.Options,
         };
